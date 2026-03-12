@@ -1,0 +1,67 @@
+pipeline {
+    agent any
+
+    tools {
+        maven 'Maven 3.9.12'
+        jdk 'JDK_17'
+    }
+
+    environment {
+        SONARQUBE_TOKEN = credentials('sonar-token')
+        DOCKERHUB_CREDENTIALS = credentials('docker-hub-id')
+        IMAGE_NAME = "pelei225/java-web-ci-cd"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    changelog: false,
+                    poll: false,
+                    url: 'https://github.com/PELEI225/java-ci-cd.git'
+            }
+        }
+
+        stage('Build Maven') {
+            steps {
+                sh 'mvn clean package'
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                sh 'mvn test'
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh "mvn sonar:sonar -Dsonar.login=${SONARQUBE_TOKEN}"
+                }
+            }
+        }
+
+        stage('Docker Image') {
+            steps {
+                sh 'docker build -t $IMAGE_NAME:$BUILD_NUMBER .'
+            }
+        }
+
+        stage('Push to DockerHub') {
+            steps {
+                sh '''
+                  echo $DOCKERHUB_CREDENTIALS_PSW | \
+                  docker login -u $DOCKERHUB_CREDENTIALS_USR --password-stdin
+                  docker push $IMAGE_NAME:$BUILD_NUMBER
+                '''
+            }
+        }
+
+        stage('Deploy to stage') {
+            steps {
+                sh 'docker run -d -p 6000:6000 $IMAGE_NAME:$BUILD_NUMBER'
+            }
+        }
+    }
+}
